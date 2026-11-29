@@ -50,7 +50,7 @@ export default function Journey({ decades, tracks, journey }) {
   const inWindow = (i) => Math.abs(i - settled) <= 1 || !!songs(i)?.slice(0, 3).some((t) => played.has(t.id))
   const caption = (d, i) => (
     <div className={`step-inner ${i === active ? 'active' : ''}`}>
-      <div className="step-decade">{d.decade}s</div>
+      <h3 className="step-decade" tabIndex={-1}>{d.decade}s</h3>
       <p>{journey.captions[d.decade]}</p>
     </div>
   )
@@ -61,7 +61,7 @@ export default function Journey({ decades, tracks, journey }) {
     const next = (i) => {
       const to = i + 1 < decades.length
         ? document.querySelector(`.journey .step[data-step="${i + 1}"]`)
-        : document.querySelector('.journey ~ .beat, .journey ~ .footer')
+        : document.querySelector('.journey ~ .beat, .footer')
       to?.scrollIntoView({ block: 'start' })
       playDecade(i + 1)
     }
@@ -100,7 +100,7 @@ export default function Journey({ decades, tracks, journey }) {
   const windowIdx = decades.map((_, i) => i).filter(inWindow)
 
   return (
-    <section className="journey" aria-label="The journey through the decades">
+    <section className="journey" aria-label="The journey through the decades" tabIndex={-1}>
       {/* Fixed-position, so not a grid item — it adds no column and no gutter. First in the DOM so
           a keyboard reader meets the step-a-section control before the column it navigates.
           Desktop only: on the deck a swipe is the pager, and the arrows' right gutter cost ~54px

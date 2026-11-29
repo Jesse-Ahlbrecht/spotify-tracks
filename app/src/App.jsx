@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   useData,
+  useWorldData,
   useIsMobile,
+  useIsShort,
   useSettleToStep,
   pauseAllSongs,
   playDecade,
@@ -18,6 +20,24 @@ import JourneyIntro from './components/JourneyIntro.jsx'
 import Beat from './components/Beat.jsx'
 import { WorldChart } from './charts/WorldChart.jsx'
 
+function WorldCoda() {
+  const { data, error, retry } = useWorldData()
+  return (
+    <Beat
+      kicker="Coda"
+      title="Does music mirror the world?"
+      lede="You’d think harder times make sadder songs. Tested against the economy and against how people say they feel, music’s mood tracks neither — it follows a path of its own."
+    >
+      {data ? <WorldChart world={data.world} /> : error ? (
+        <div>
+          <p role="alert">{error}</p>
+          <button className="explore-btn" onClick={retry}>Retry world chart</button>
+        </div>
+      ) : <p role="status">Loading world chart…</p>}
+    </Beat>
+  )
+}
+
 export default function App() {
   const { data, error, retry } = useData()
   const [place] = useState(readPlace) // where a refresh left off
@@ -28,6 +48,8 @@ export default function App() {
   const [card, setCard] = useState(place.card ?? 0) // ...at this card
   useEffect(() => writePlace(jid, quick ? card : null), [jid, quick, card])
   const mobile = useIsMobile()
+  const short = useIsShort()
+  const verticalTabs = mobile && !short
   // The deck snaps its own pages, so the settle glide is desktop-only — see useSettleToStep.
   useSettleToStep(mobile ? null : '.step')
 
@@ -56,6 +78,20 @@ export default function App() {
   const { decades } = data.timeline
   const journey = JOURNEYS.find((j) => j.id === jid)
   const accent = journey.accent
+  const navigateStories = (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const current = JOURNEYS.indexOf(journey)
+    const last = JOURNEYS.length - 1
+    let index
+    if (event.key === 'Home') index = 0
+    else if (event.key === 'End') index = last
+    else if (event.key === 'ArrowRight' || (verticalTabs && event.key === 'ArrowDown')) index = current === last ? 0 : current + 1
+    else if (event.key === 'ArrowLeft' || (verticalTabs && event.key === 'ArrowUp')) index = current === 0 ? last : current - 1
+    else return
+    event.preventDefault()
+    setJid(JOURNEYS[index].id)
+    event.currentTarget.children[index].focus()
+  }
 
   return (
     <div className="app" style={{ '--accent': accent }}>
@@ -96,12 +132,16 @@ export default function App() {
               the same thing at a cost of three lines the hero cannot spare. */}
           <span className="lede-tail">Pick a story below and travel it decade by decade.</span>
         </p>
-        <div id="stories" className="story-toggle" role="tablist" aria-label="Pick a story">
+        <div id="stories" className="story-toggle" role="tablist" aria-label="Pick a story"
+          aria-orientation={verticalTabs ? 'vertical' : 'horizontal'} onKeyDown={navigateStories}>
           {JOURNEYS.map((j) => (
             <button
               key={j.id}
+              id={`story-${j.id}`}
               role="tab"
               aria-selected={j.id === jid}
+              aria-controls="story-panel"
+              tabIndex={j.id === jid ? 0 : -1}
               className={`story-seg ${j.id === jid ? 'active' : ''}`}
               style={{ '--seg-accent': j.accent }}
               onClick={() => {
@@ -126,10 +166,12 @@ export default function App() {
         </div>
       </section>
 
-      {/* Keyed so switching stories remounts the explainer and its reveal replays. */}
-      <JourneyIntro key={journey.id} journey={journey} />
-
-      <Journey decades={decades} tracks={data.tracks} journey={journey} />
+      <div id="story-panel" role="tabpanel" aria-labelledby={`story-${jid}`}>
+        {/* Keyed so switching stories remounts the explainer and its reveal replays. */}
+        <JourneyIntro key={journey.id} journey={journey} />
+        <Journey decades={decades} tracks={data.tracks} journey={journey} />
+        {journey.coda && <WorldCoda />}
+      </div>
 
       {quick && (
         <QuickFeed
@@ -144,19 +186,9 @@ export default function App() {
           onFullJourney={() => {
             setQuick(false)
             playDecade(0) // in the tap itself (playSong), if its players are mounted yet
-            requestAnimationFrame(() => scrollToReadingLine('.step'))
+            requestAnimationFrame(() => scrollToReadingLine('.step', { focus: true }))
           }}
         />
-      )}
-
-      {journey.coda && (
-        <Beat
-          kicker="Coda"
-          title="Does music mirror the world?"
-          lede="You’d think harder times make sadder songs. Tested against the economy and against how people say they feel, music’s mood tracks neither — it follows a path of its own."
-        >
-          <WorldChart world={data.world} />
-        </Beat>
       )}
 
       <div className="explore-more">

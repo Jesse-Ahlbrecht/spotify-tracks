@@ -3,7 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 const BASE = import.meta.env.BASE_URL
 
 // ---- data loading ---------------------------------------------------------
-export function useData() {
+const CORE_DATA = ['timeline', 'tracks']
+const WORLD_DATA = ['world']
+
+function useDatasets(names, errorMessage) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [attempt, setAttempt] = useState(0)
@@ -11,22 +14,25 @@ export function useData() {
     const controller = new AbortController()
     let alive = true
     setError(null)
-    Promise.all(['timeline', 'tracks', 'world'].map(async (name) => {
+    Promise.all(names.map(async (name) => {
       const response = await fetch(`${BASE}data/${name}.json`, { signal: controller.signal })
       if (!response.ok) throw new Error(`Unable to load ${name} (${response.status})`)
-      return response.json()
-    })).then(([timeline, tracks, world]) => {
-      if (alive) setData({ timeline, tracks, world })
+      return [name, await response.json()]
+    })).then((entries) => {
+      if (alive) setData(Object.fromEntries(entries))
     }).catch(() => {
-      if (alive) setError('The music data could not be loaded. Check your connection and try again.')
+      if (alive) setError(errorMessage)
     })
     return () => {
       alive = false
       controller.abort()
     }
-  }, [attempt])
+  }, [attempt, names, errorMessage])
   return { data, error, retry: () => { setError(null); setAttempt((n) => n + 1) } }
 }
+
+export const useData = () => useDatasets(CORE_DATA, 'The music data could not be loaded. Check your connection and try again.')
+export const useWorldData = () => useDatasets(WORLD_DATA, 'The world chart could not be loaded.')
 
 // ---- breakpoints -----------------------------------------------------------
 // Composed from two arms so the compositions below cannot drift from their parts. Width alone is
@@ -65,6 +71,7 @@ function useMediaQuery(query) {
 }
 
 export const useIsMobile = () => useMediaQuery(MOBILE)
+export const useIsShort = () => useMediaQuery(SHORT)
 export const usePlaneRoomy = () => useMediaQuery(ROOMY)
 
 // Where `el` must sit for its midline to land on the reading line.
@@ -84,13 +91,15 @@ const cancelSettle = () => dispatchEvent(new Event(SETTLE_CANCEL))
 // caller has to remember. Most omit `behavior` on purpose: that defers to CSS scroll-behavior,
 // which the prefers-reduced-motion query already flips to `auto` for us.
 
-// Scroll the first `sel` onto the reading line. Computing the target beats
-// `scrollIntoView({block:'center'})`, which only ever centres — matching it on mobile used to take
-// a document-wide `scroll-padding-top`, and every non-decade scroll target then had to cancel it.
-export function scrollToReadingLine(sel) {
+// The desktop decade centres on the reading line. The deck aligns with the scrollport's
+// top padding, which keeps the whole card below the sticky header even on very short screens.
+export function scrollToReadingLine(sel, { focus = false } = {}) {
   const el = document.querySelector(sel)
   if (!el) return
   cancelSettle()
+  const deck = el.classList.contains('deck-page')
+  if (focus) (deck ? el.querySelector('.step-decade') : el.closest('.journey'))?.focus({ preventScroll: true })
+  if (deck) return el.scrollIntoView({ block: 'start' })
   window.scrollTo({ top: readingLineY(el) })
 }
 

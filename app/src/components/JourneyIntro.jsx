@@ -31,7 +31,7 @@ export default function JourneyIntro({ journey }) {
       </div>
 
       {/* The first decade's song starts in the click itself, or Safari will not start it (playSong). */}
-      <button className="explore-btn" onClick={() => { scrollToReadingLine('.step'); playDecade(0) }}>
+      <button className="explore-btn" onClick={() => { scrollToReadingLine('.step', { focus: true }); playDecade(0) }}>
         Dive in ↓
       </button>
     </section>
