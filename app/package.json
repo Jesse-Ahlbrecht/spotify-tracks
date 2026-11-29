@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test scripts/test-data-loading.mjs scripts/test-layout-hooks.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "check:scroll": "node scripts/check-scroll.mjs"

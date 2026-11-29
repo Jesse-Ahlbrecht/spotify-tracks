@@ -7,7 +7,7 @@ name: Deploy app to GitHub Pages
 on:
   push:
     branches: [main]
-  # Pull requests (including Dependabot) only build; nothing is uploaded or deployed.
+  # Pull requests (including Dependabot) test and build without deploying.
   pull_request:
   workflow_dispatch:
 
@@ -34,6 +34,7 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci --ignore-scripts
+      - run: npm test
       - run: npm run build
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

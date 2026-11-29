@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isReady, justAskedByUser, needsTap, noteNeedsTap, playSongFromGesture } from '../lib.js'
+import { SPOTIFY, isReady, justAskedByUser, needsTap, noteNeedsTap, playSongFromGesture } from '../lib.js'
 
 const VERB = window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'
 
@@ -11,7 +11,7 @@ const VERB = window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'
 // (needsTap in lib.js), a button of our own offers it as soon as the embed takes commands — a tap on
 // it is a gesture the browser accepts. Elsewhere the button waits 1.2s for the browser to start the
 // song by itself, and so does it after a tap that has just asked for this song.
-export default function Player({ track, lazy, armed }) {
+export default function Player({ track, lazy, armed, playRequested }) {
   const ref = useRef(null)
   const [loaded, setLoaded] = useState(false)
   const [ready, setReady] = useState(false) // a `play` before the embed's `ready` does nothing
@@ -19,7 +19,7 @@ export default function Player({ track, lazy, armed }) {
   const [late, setLate] = useState(false)
   useEffect(() => {
     const onMessage = (e) => {
-      if (e.source !== ref.current?.contentWindow) return
+      if (e.origin !== SPOTIFY || e.source !== ref.current?.contentWindow) return
       if (isReady(e.source)) setReady(true)
       if (e.data?.type === 'playback_update' && e.data.payload?.isPaused === false) setPlayed(true)
     }
@@ -47,7 +47,7 @@ export default function Player({ track, lazy, armed }) {
         // theme=0 is Spotify's neutral embed. Without it each player takes a background
         // sampled from its album art, so a row of three is three unrelated colours fighting
         // the page — and the accent that means "this journey" stops meaning anything.
-        src={`https://open.spotify.com/embed/track/${track.id}?theme=0`}
+        src={`${SPOTIFY}/embed/track/${encodeURIComponent(track.id)}?theme=0`}
         frameBorder="0"
         loading={lazy ? 'lazy' : undefined}
         allow="autoplay; encrypted-media; clipboard-write"
@@ -56,7 +56,10 @@ export default function Player({ track, lazy, armed }) {
           if (isReady(ref.current?.contentWindow)) setReady(true)
         }}
       />
-      {waiting && late && (
+      {armed && playRequested && !ready && (
+        <div className="tap-play" role="status"><span>Loading preview…</span></div>
+      )}
+      {waiting && (late || playRequested) && (
         <button className="tap-play" onClick={() => playSongFromGesture(ref.current?.contentWindow)}>
           <span>▶ {VERB} to play</span>
         </button>

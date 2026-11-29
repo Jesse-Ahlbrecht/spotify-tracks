@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { JOURNEYS, pauseAllBut, pauseAllSongs, playSongFromGesture, useAutoplay, useIsMobile, usePlayedTracks } from '../lib.js'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isReady, JOURNEYS, pauseAllBut, pauseAllSongs, playSongFromGesture, useAutoplay, useIsMobile, usePlayedTracks } from '../lib.js'
 import Player from './Player.jsx'
 import './QuickFeed.css'
 
@@ -21,6 +21,7 @@ const Speaker = ({ on }) => (
     {on ? <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /> : <path d="M17 9l5 6M22 9l-5 6" />}
   </Icon>
 )
+const visiblePlayer = '.qf-song > :not([hidden]) iframe'
 
 // `startCard` is where it opens (after a refresh, the card the reader was on); `onCard` reports each
 // card that comes to the front, so App can keep it in the address.
@@ -31,11 +32,19 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
   const cardRefs = useRef([])
   const count = decades.length + 2 // start + decades + end
   const [active, setActive] = useState(() => Math.min(startCard, count - 1))
+  const visibleCard = useRef(active)
+  const destination = useRef(null)
+  const [preparedCard, setPreparedCard] = useState(null)
+  const [requestedCard, setRequestedCard] = useState(null)
   const [sound, setSound] = useState(true)
-  const played = usePlayedTracks() // played embeds stay mounted — removing one stalls the rest
+  const played = usePlayedTracks(dialogRef)
+  const decadeTracks = useMemo(() => decades.map(({ decade }) => {
+    const previews = JOURNEYS.map(({ id }) => tracks[id]?.[decade]?.[0]).filter(Boolean)
+    return [...new Map(previews.map((track) => [track.id, track])).values()]
+  }), [decades, tracks])
   const isDecade = (c) => c > 0 && c < count - 1
   const next = JOURNEYS[(JOURNEYS.findIndex((j) => j.id === journey.id) + 1) % JOURNEYS.length]
-  const frame = (card) => cardRefs.current[card]?.querySelector('iframe')?.contentWindow
+  const frame = (card) => cardRefs.current[card]?.querySelector(visiblePlayer)?.contentWindow
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -52,9 +61,15 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
 
   // Which card fills the screen is read from the scroll.
   useEffect(() => {
+    const threshold = 0.6
     const io = new IntersectionObserver((es) => es.forEach((e) => {
-      if (e.isIntersecting) setActive(Number(e.target.dataset.card))
-    }), { root: feedRef.current, threshold: 0.6 })
+      const card = Number(e.target.dataset.card)
+      if (e.intersectionRatio < threshold || (destination.current !== null && destination.current !== card)) return
+      destination.current = null
+      visibleCard.current = card
+      setActive(card)
+      setRequestedCard((requested) => requested === card ? requested : null)
+    }), { root: feedRef.current, threshold })
     cardRefs.current.forEach((el) => el && io.observe(el))
     return () => io.disconnect()
   }, [journey.id, mobile])
@@ -71,30 +86,43 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
   useEffect(() => {
     if (shownStory.current === journey.id) return
     shownStory.current = journey.id
-    feedRef.current?.scrollTo({ top: 0 })
+    destination.current = null
+    visibleCard.current = 0
+    setPreparedCard(null)
+    setRequestedCard(null)
+    feedRef.current?.scrollTo({ top: 0, behavior: 'instant' })
     setActive(0)
   }, [journey.id])
   useEffect(() => { onCard?.(active) }, [active])
 
   // Play the landing card's song, however the reader got there. (Starting one pauses the others —
   // useOnePlayerAtATime, mounted by the full journey, sees these embeds too.)
-  useAutoplay(sound && isDecade(active) ? `.qf-card[data-card="${active}"] iframe` : null)
+  useAutoplay(sound && isDecade(active) ? `.qf-card[data-card="${active}"] ${visiblePlayer}` : null)
   // ...and silence any other card's song once this one is in front, however it got there. After a
   // swipe on iOS that leaves silence and "Tap to play", not the last decade playing on.
   useEffect(() => pauseAllBut(frame(active)), [active])
 
-  const go = (card) => {
+  const go = useCallback((card) => {
     const c = Math.max(0, Math.min(count - 1, card))
-    cardRefs.current[c]?.scrollIntoView({ behavior: 'smooth' })
+    const distance = Math.abs(c - visibleCard.current)
+    // Skip intermediate cards on timeline jumps and when a second input replaces an in-flight step.
+    const instant = distance !== 1 || destination.current !== null ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    destination.current = distance ? c : null
+    cardRefs.current[c]?.scrollIntoView({ behavior: instant ? 'instant' : 'smooth' })
     return c
-  }
+  }, [count])
   // A tap, click or key press: move, and start the landing card's song inside the handler — the
   // only way iOS Safari starts it (playSong). A swipe is not such a gesture; "Tap to play" covers it.
   const jump = (card) => {
     const c = go(card)
-    if (sound) playSongFromGesture(frame(c))
+    setPreparedCard(c)
+    const target = frame(c)
+    const awaitingPreview = sound && isDecade(c) && !isReady(target)
+    setRequestedCard(awaitingPreview ? c : null)
+    if (sound && !awaitingPreview) playSongFromGesture(target)
   }
-  const step = (d) => jump(active + d)
+  const step = (d) => jump((destination.current ?? visibleCard.current) + d)
 
   // Desktop: one wheel gesture = one card. Mandatory snapping alone pulls a wheel tick (~100px)
   // back to the full-screen card it came from, so the wheel steps the feed itself. A trackpad
@@ -111,12 +139,13 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
       quiet = setTimeout(() => (locked = false), 250)
       if (locked || Math.abs(e.deltaY) < 4) return
       locked = true
-      go(Math.round(feed.scrollTop / feed.clientHeight) + Math.sign(e.deltaY))
+      setRequestedCard(null)
+      go((destination.current ?? visibleCard.current) + Math.sign(e.deltaY))
     }
     const frame = feed.parentElement // the buttons and top bar too, not only the cards
     frame.addEventListener('wheel', onWheel, { passive: false })
     return () => { frame.removeEventListener('wheel', onWheel); clearTimeout(quiet) }
-  }, [mobile])
+  }, [go, mobile])
 
   const onKey = (e) => {
     const fwd = ['ArrowDown', 'ArrowRight', 'PageDown'].includes(e.key)
@@ -125,7 +154,10 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
   }
 
   const toggleSound = () => {
-    if (sound) pauseAllSongs() // whichever is playing, a song a tap has just asked for included
+    if (sound) {
+      pauseAllSongs() // whichever is playing, a song a tap has just asked for included
+      setRequestedCard(null)
+    }
     else playSongFromGesture(frame(active))
     setSound((s) => !s)
   }
@@ -138,13 +170,13 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
       <div className="qf-frame">
         <header className="qf-bar">
           <button className="qf-icon" onClick={onClose} aria-label="Close the quick version">✕</button>
-          <span className="qf-where">{journey.tab}{isDecade(active) ? ` · ${decades[active - 1].decade}s` : ''}</span>
+          <span className="qf-where" aria-live="polite">{journey.tab}{isDecade(active) ? ` · ${decades[active - 1].decade}s` : ''}</span>
           <div className="qf-tools">
             <button className="qf-icon" onClick={toggleSound} aria-label={sound ? 'Sound off' : 'Sound on'}><Speaker on={sound} /></button>
           </div>
         </header>
 
-        <div className="qf-feed" ref={feedRef}>
+        <div className="qf-feed" ref={feedRef} onTouchStart={() => { destination.current = null }}>
           <section {...cardProps(0, 'qf-start')}>
             <div className="kicker">Quick version · {journey.tab}</div>
             <h2>{journey.intro.title}</h2>
@@ -165,9 +197,15 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
                 <h3 className="qf-head">{head}</h3>
                 <p className="qf-story">{story}</p>
                 <div className="qf-song">
-                  {song && (Math.abs(card - active) <= 1 || played.has(song.id)) && (
-                    <Player track={song} armed={sound && card === active} />
-                  )}
+                  {decadeTracks[i].map((track) => {
+                    const current = track.id === song?.id
+                    const near = Math.abs(card - active) <= 1 || card === preparedCard || card === requestedCard
+                    if (!played.has(track.id) && !(current && near)) return null
+                    // Keep played embeds mounted for this dialog session, even across stories.
+                    return <div key={track.id} hidden={!current}>
+                      <Player track={track} armed={current && sound && card === active} playRequested={current && card === requestedCard} />
+                    </div>
+                  })}
                 </div>
                 {mobile && (
                   <button className="next-btn qf-next" onClick={() => jump(card + 1)}>
@@ -205,6 +243,8 @@ export default function QuickFeed({ journey, decades, tracks, startCard = 0, ret
               {decades.map((d, i) => (
                 <button key={d.decade} className={i + 1 === active ? 'on' : i + 1 < active ? 'past' : ''}
                   aria-current={i + 1 === active ? 'step' : undefined}
+                  onPointerEnter={() => setPreparedCard(i + 1)}
+                  onFocus={() => setPreparedCard(i + 1)}
                   onClick={() => jump(i + 1)}>
                   <span className="qf-tl-dot" />{d.decade}s
                 </button>

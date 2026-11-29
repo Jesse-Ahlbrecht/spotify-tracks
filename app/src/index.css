@@ -467,6 +467,7 @@ a.brand:active { color: var(--accent); }
   cursor: pointer;
 }
 .tap-play span { padding: 8px 18px; border-radius: 999px; background: #fff; }
+.tap-play[role="status"] { cursor: default; }
 /* Next decade, in the thumb zone of a phone page or card (deck and quick version). */
 .next-btn {
   align-self: stretch;

@@ -373,7 +373,7 @@ export function useDebounced(value, delay = 140) {
 // Moving to another decade pauses everything: the player that was playing has just left the screen.
 // Only embeds known to be playing are sent a pause: one that has not played yet answers it with an
 // uncaught PlaybackError ("no list was loaded"), which check-scroll reports as a page error.
-const SPOTIFY = 'https://open.spotify.com'
+export const SPOTIFY = 'https://open.spotify.com'
 const pause = (windows) => windows.forEach((w) => w.postMessage({ command: 'pause' }, SPOTIFY))
 const playing = new Set() // the embeds' windows that are playing right now (useOnePlayerAtATime)
 // Only those: an embed told to pause before it has loaded a track throws inside its own frame.
@@ -395,7 +395,8 @@ const justAsked = (w) => performance.now() - (asked.get(w) ?? -Infinity) < JUST_
 export const justAskedByUser = (w) => performance.now() - (askedByUser.get(w) ?? -Infinity) < JUST_ASKED
 const ready = new WeakSet()
 addEventListener('message', (e) => {
-  if (e.origin === SPOTIFY && e.data?.type === 'ready') ready.add(e.source)
+  // A queued message can arrive after its iframe was removed and have no source window.
+  if (e.origin === SPOTIFY && e.source && e.data?.type === 'ready') ready.add(e.source)
 })
 export const isReady = (w) => ready.has(w)
 
@@ -426,7 +427,7 @@ export const playDecade = (i) =>
 export function useOnePlayerAtATime(decade) {
   useEffect(() => {
     const onMessage = (e) => {
-      if (e.origin !== SPOTIFY || e.data?.type !== 'playback_update') return
+      if (e.origin !== SPOTIFY || !e.source || e.data?.type !== 'playback_update') return
       if (e.data.payload?.isPaused !== false) playing.delete(e.source)
       else if (!playing.has(e.source)) {
         pause(playing)
@@ -463,17 +464,19 @@ export function useAutoplay(selector) {
 // "buffering" at 0:00. Seen in Chromium: stepping through the quick version, the third song
 // onward stalled; with the players kept mounted, six in a row played. Removing embeds that never
 // played is harmless, so the mount windows stay — a player that has played is just never unmounted.
-export function usePlayedTracks() {
+export function usePlayedTracks(container) {
   const [played, setPlayed] = useState(() => new Set())
   useEffect(() => {
     const onMessage = (e) => {
       if (e.origin !== SPOTIFY || e.data?.type !== 'playback_update' || e.data.payload?.isPaused !== false) return
+      if (container && !Array.from(container.current?.querySelectorAll('iframe') ?? [])
+        .some((iframe) => iframe.contentWindow === e.source)) return
       const id = e.data.payload.playingURI?.split(':').pop()
       if (id) setPlayed((s) => (s.has(id) ? s : new Set(s).add(id)))
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [])
+  }, [container])
   return played
 }
 
