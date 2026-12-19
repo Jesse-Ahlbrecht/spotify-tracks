@@ -19,14 +19,15 @@ deps() {   # $1 = repo folder, $2 = changed files, $3 = folder holding package-l
 
 checks() {   # $1 = repo folder, $2 = changed files
   deps "$1" "$2" app
-  (cd app && npm run build)
+  (cd app && npm test && npm run build)
 }
 
 # Packages and environments come from the main checkout, even when pushing from a worktree.
 root=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE   # the temporary checkout must use its own
 zero=0000000000000000000000000000000000000000
-passed_dir="$(git rev-parse --git-common-dir)/pre-push-passed"
+# Results from the old build-only hook cannot satisfy the test gate.
+passed_dir="$(git rev-parse --git-common-dir)/pre-push-passed/test-and-build"
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$zero" ] && continue                      # branch deletion

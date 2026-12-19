@@ -18,17 +18,17 @@ On iPhone a song starts from a tap, not a swipe (see the design notes' "Spotify 
 ## Quick start
 
 ```bash
-# the data in public/data/ is committed; to regenerate it, from the repo root:
-bash scripts/download_data.sh
-python scripts/export_app_data.py        # -> app/public/data/{timeline,tracks,world}.json
-
-# then run the app (needs Node 20.19+ or 22.12+)
+# From the repo root with Node 20.19+ or 22.12+. The JSON in public/data/ is committed.
 cd app
-npm install
+npm test           # offline, no packages or Python required
+npm ci --ignore-scripts
 npm run dev        # http://localhost:5173
 npm run build      # static bundle in app/dist/ (deployable as a static site)
 npm run check:scroll -- --url http://localhost:4173   # Playwright layout checks, after `npm run preview`
 ```
+
+For intentional data regeneration, see [the analysis steps](../README.md#reproduce-the-analysis--regenerate-the-data-optional).
+Rerun `npm test` in `app/` after exporting to check the new JSON.
 
 ## How it's built
 

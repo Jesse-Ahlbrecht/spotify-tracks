@@ -14,3 +14,12 @@ app/test-results/
 
 # OS/editor
 .DS_Store
+
+# Local secrets and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

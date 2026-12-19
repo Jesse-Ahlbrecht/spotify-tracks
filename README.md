@@ -74,7 +74,8 @@ files are committed, so you can run the app without touching Python or Kaggle.
 
 ```bash
 cd app
-npm install
+npm test           # offline checks use Node only and the committed JSON
+npm ci --ignore-scripts
 npm run dev        # http://localhost:5173
 npm run build      # static bundle in app/dist/ (this is what GitHub Pages serves)
 ```

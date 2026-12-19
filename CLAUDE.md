@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+@AGENTS.md
+
 "The Sound of Time": a proof-of-concept data story on how recorded music changed over a century
 (Spotify audio features), explored in notebooks and told in one interactive React app.
 Results: [docs/findings.md](docs/findings.md). Design rationale: [docs/design-notes.md](docs/design-notes.md).
@@ -31,7 +33,7 @@ Keep the browser payload to a few MB (stratified samples, per-year aggregates, p
 - Python: `source .venv/bin/activate` then `jupyter lab`
 - Rebuild+run notebooks: `python scripts/build_notebooks.py && jupyter nbconvert --to notebook --execute --inplace notebooks/*.ipynb`
 - App data: `python scripts/export_app_data.py` (writes `app/public/data/*.json` from the same loaders)
-- App: `cd app && npm install && npm run dev` / `npm run build` (needs Node 20.19+ or 22.12+)
+- App: see AGENTS.md for tests and clean setup, then `cd app && npm run dev` (Node 20.19+ or 22.12+).
 - Scroll/layout checks: `cd app && npm run preview` then `npm run check:scroll -- --url http://localhost:4173`
   (Playwright, desktop + mobile-touch; add `--shots` for screenshots, `--headed` to watch)
 
