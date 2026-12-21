@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// Build into a disposable directory. Browser requests are fulfilled locally or rejected.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const app = path.resolve(__dirname, '../app');
+const fromApp = require('node:module').createRequire(path.join(app, 'package.json'));
+const { chromium } = fromApp('playwright');
+const { build } = fromApp('vite');
+
+const base = 'https://example.invalid/spotify-tracks/';
+const mime = new Map([
+  ['.js', 'text/javascript'], ['.css', 'text/css'], ['.svg', 'image/svg+xml'],
+  ['.html', 'text/html'], ['.png', 'image/png'], ['.json', 'application/json'],
+  ['.parquet', 'application/octet-stream'], ['.woff2', 'font/woff2'],
+]);
+
+async function main() {
+  process.chdir(app);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-browser-'));
+  let browser;
+  try {
+    await build({envFile: false, logLevel: 'error', build: {outDir: dir}});
+    const files = new Map();
+    for (const name of fs.readdirSync(dir, {recursive: true})) {
+      const contentType = mime.get(path.extname(name));
+      if (!contentType) continue;
+      files.set(name.split(path.sep).join('/'), {contentType, body: fs.readFileSync(path.join(dir, name))});
+    }
+    browser = await chromium.launch({
+      executablePath: process.env.CHECK_CHROMIUM_PATH || undefined,
+      args: ['--host-resolver-rules=MAP * ~NOTFOUND'],
+    });
+    const context = await browser.newContext({
+      offline: true, serviceWorkers: 'block', reducedMotion: 'reduce',
+      viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true,
+    });
+    const issues = [];
+    let embeds = 0;
+    await context.route('**/*', route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin === 'https://open.spotify.com' && url.pathname.startsWith('/embed/track/')) {
+        embeds++;
+        return route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Offline player</title>'});
+      }
+      if (request.method() === 'GET' && url.href.startsWith(base)) {
+        const name = url.pathname.slice(new URL(base).pathname.length) || 'index.html';
+        if (files.has(name)) return route.fulfill(files.get(name));
+      }
+      issues.push('Unexpected ' + request.resourceType() + ' request');
+      return route.abort();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    page.on('pageerror', error => issues.push('Page error: ' + error.name));
+    await page.goto(base);
+    const quick = page.getByRole('button', {name: 'Quick swipe'});
+    await quick.tap();
+    const dialog = page.getByRole('dialog');
+    const where = dialog.locator('.qf-where');
+    await dialog.getByRole('button', {name: /Start/}).tap();
+    await where.filter({hasText: '1920s'}).waitFor();
+    await dialog.getByRole('button', {name: 'Next: 1930s'}).tap();
+    await where.filter({hasText: '1930s'}).waitFor();
+    await page.waitForURL(url => url.searchParams.get('quick') === '2');
+    await page.reload();
+    await where.filter({hasText: '1930s'}).waitFor();
+    assert.equal(await dialog.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+    await dialog.getByRole('button', {name: 'Close the quick version'}).tap();
+    await dialog.waitFor({state: 'detached'});
+    assert.ok(await quick.evaluate(el => document.activeElement === el), 'Focus did not return to Quick swipe');
+    await page.waitForURL(url => !url.searchParams.has('quick'));
+    await page.getByRole('button', {name: /Full journey/}).tap();
+    const intro = page.getByRole('button', {name: /Dive in/});
+    await intro.tap();
+    await page.waitForFunction(() => document.activeElement?.matches('.step-decade'));
+    assert.equal(await page.locator('.step-decade:focus').textContent(), '1920s');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), 'auto');
+    assert.ok(embeds > 0, 'No player embeds exercised');
+    assert.deepEqual(issues, []);
+    console.log('PASS touch navigation, Quick swipe restore, focus, Full journey and reduced motion');
+  } finally {
+    try {
+      await browser?.close();
+    } finally {
+      fs.rmSync(dir, {recursive: true, force: true});
+    }
+  }
+}
+
+main().catch(error => {
+  console.error(error.message.slice(0, 600));
+  process.exitCode = 1;
+});

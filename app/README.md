@@ -27,6 +27,14 @@ npm run build      # static bundle in app/dist/ (deployable as a static site)
 npm run check:scroll -- --url http://localhost:4173   # Playwright layout checks, after `npm run preview`
 ```
 
+For the offline browser check, install the locked app packages as above, then
+run `./node_modules/.bin/playwright install chromium --only-shell` once inside
+`app/`, or set `CHECK_CHROMIUM_PATH` to a trusted Chromium binary. From the
+repository root run `./scripts/check-browser`. It builds into a temporary
+directory and uses a phone viewport with reduced motion and mock players.
+It tests touch controls, card restoration on reload, focus and both journey
+modes. Real playback and device gestures still need a separate check.
+
 For intentional data regeneration, see [the analysis steps](../README.md#reproduce-the-analysis--regenerate-the-data-optional).
 Rerun `npm test` in `app/` after exporting to check the new JSON.
 
