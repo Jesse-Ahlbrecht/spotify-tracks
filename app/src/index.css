@@ -153,7 +153,7 @@ a.brand:active { color: var(--accent); }
   --col-gap: 12px;
   /* How far to lift a caption so it lands on the plane's midline rather than the viewport's.
      --embed-h is the player stack's measured height, published by useSizeVar in Journey.jsx. */
-  --caption-lift: calc((var(--embed-h, 0px) + var(--col-gap)) / -2);
+  --caption-lift: calc((var(--topbar) - var(--embed-h, 0px) - var(--col-gap)) / 2);
 }
 .journey-graphic {
   position: sticky;

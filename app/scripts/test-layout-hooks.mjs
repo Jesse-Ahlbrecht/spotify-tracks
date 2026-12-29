@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -54,4 +55,26 @@ test('size observer reattaches after layout swap and removes stale height', () =
   render(true, null); assert.equal(observers[0].disconnected, true); assert.equal(values.has('--height'), false)
   render(false, node(280)); assert.equal(observers.length, 2); assert.equal(values.get('--height'), '280px')
   cleanup(); assert.equal(values.has('--height'), false)
+})
+
+const css = await readFile(new URL('../src/index.css', import.meta.url), 'utf8')
+test('desktop caption and chart share a midpoint below the sticky header', () => {
+  const expression = css.match(/--caption-lift:\s*calc\(([^;]+)\);/)?.[1]
+  assert.ok(expression, 'Caption lift calculation is present')
+  for (const height of [982, 800, 768]) {
+    for (const topbar of [72, 96]) {
+      for (const embedH of [0, 280, 316]) {
+        const gap = 12
+        const values = { topbar, 'embed-h': embedH, 'col-gap': gap }
+        const arithmetic = expression.replace(
+          /var\(--([\w-]+)(?:,\s*0px)?\)/g,
+          (_, name) => String(values[name]),
+        )
+        assert.match(arithmetic, /^[\d\s()+/.-]+$/)
+        const lift = vm.runInNewContext(arithmetic, {}, { timeout: 50 })
+        const chartMid = topbar + (height - topbar) / 2 - (embedH + gap) / 2
+        assert.equal(height / 2 + lift, chartMid, 'Desktop caption midpoint includes the sticky header')
+      }
+    }
+  }
 })
